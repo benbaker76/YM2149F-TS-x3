@@ -101,9 +101,19 @@ void YMPlayerSerialClass::update()
 
         const uint8_t *regs = buffer + 1;
 
-        // Send register data
+        // Send register data. R7 keeps the I/O ports as begin() set them
+        // (both outputs). R13 = 0xFF means the envelope shape is unchanged
+        // (YM format): writing R13 restarts the envelope, so it is only
+        // written when the frame sets a shape.
         for (int i = 0; i < 14; i++)
-            Ym.write(chip, i, regs[i] & regMask[i]);
+        {
+            if (i == 13 && regs[13] == 0xFF)
+                continue;
+            uint8_t value = regs[i] & regMask[i];
+            if (i == 7)
+                value |= 0xC0;
+            Ym.write(chip, i, value);
+        }
 
         //static bool tick = false;
         //tick = !tick;

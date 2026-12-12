@@ -71,10 +71,10 @@ class YMPlayerSerialClass {
         0xFF, 0x0F,   // R2,R3  B‑period
         0xFF, 0x0F,   // R4,R5  C‑period
         0x1F,         // R6     Noise period
-        0xFF,         // R7     Mixer
-        0x0F,         // R8     A‑volume
-        0x0F,         // R9     B‑volume
-        0x0F,         // R10    C‑volume
+        0x3F,         // R7     Mixer (bits 6-7, the I/O ports' direction, are kept: see update())
+        0x1F,         // R8     A‑volume (bit 4: envelope mode)
+        0x1F,         // R9     B‑volume
+        0x1F,         // R10    C‑volume
         0xFF, 0xFF,   // R11,R12 Envelope period
         0x0F          // R13    Envelope shape
     };
