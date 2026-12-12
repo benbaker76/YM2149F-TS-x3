@@ -35,6 +35,30 @@ lib_deps = arduino-libraries/MIDIUSB
 
 Flash 25.7 KB of 28 KB, RAM 1020 bytes of 2.5 KB (the rest is stack).
 
+## Playing YM files: `player/ymplay.py`
+
+A Python player for the serial register player (Windows, Linux, macOS; Python 3.8+,
+`pip install pyserial`):
+
+```
+python player/ymplay.py player/songs/WARHAWK.YM       one song, on chip 0 (--chip N)
+python player/ymplay.py tune.1.ym tune.2.ym          tune.1/2/3.ym: one chip each, together
+python player/ymplay.py player/songs --shuffle       a folder, in random order
+python player/ymplay.py --list                       serial ports (the board is marked)
+```
+
+Keys: space pause, n next, p previous, q quit. `--loop` loops each song at its loop frame.
+The board's port is found by its USB ID; `--port COM5` picks one.
+
+* Formats: YM2!, YM3!, YM3b, YM5!, YM6!, LHA-compressed (as YM files usually are; the
+  decoder is built in) or not. YM4 isn't supported (nor by ST-Sound).
+* YM5 files are sent with bit 7 of the chip byte (their fixed effect slots); YM2's Mad Max
+  DigiDrums are recoded as YM6 DigiDrums.
+* Songs made for another clock (1.7734 MHz ZX Spectrum, 1 MHz Amstrad CPC...) are retuned
+  for the board's 2 MHz: tone, noise and envelope periods scaled (`--no-retune` sends
+  them as they are).
+* Frames are timed against `time.perf_counter` (within 0.1 ms of the 20 ms at 50 Hz).
+
 ## Serial register player
 
 USB serial (CDC; the baud rate is ignored). One 17-byte packet per chip per frame, no
