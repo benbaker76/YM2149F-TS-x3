@@ -225,7 +225,7 @@ void YMPlayerSerialClass::handlePacket(const uint8_t *packet)
         0xFF, 0x0F,   // R2, R3   B period (R3 b7-b4: effect 2 code)
         0xFF, 0x0F,   // R4, R5   C period
         0x1F,         // R6       noise period (b7-b5: effect 1 predivisor)
-        0xFF,         // R7       mixer, I/O port direction bits as the host sends them
+        0x3F,         // R7       mixer; the I/O ports stay inputs (as outputs this board is silent)
         0x1F,         // R8       A volume, bit 4 envelope (b7-b5: effect 2 predivisor)
         0x1F,         // R9       B volume
         0x1F,         // R10      C volume

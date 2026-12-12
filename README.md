@@ -43,7 +43,7 @@ framing:
 | Byte | Contents |
 |------|----------|
 | 0 | chip 0..2; bit 7 set: the frame uses YM5 effect coding (below). Other values: the packet is ignored |
-| 1..14 | R0..R13 of the frame. Each is masked to its field; R7 as sent (its I/O-port bits too: forcing the ports to outputs silences this board). **R13 = 0xFF: the shape is unchanged** and R13 is not written (writing R13 restarts the envelope), as in YM files |
+| 1..14 | R0..R13 of the frame. Each is masked to its field; R7 & 0x3F: the I/O ports stay inputs, as in the maker's firmware (set to outputs, as Atari ST YM files often have them, the board is silent). **R13 = 0xFF: the shape is unchanged** and R13 is not written (writing R13 restarts the envelope), as in YM files |
 | 15, 16 | R14, R15: the YM format's virtual registers, the timer counts of the special effects (0 = none) |
 
 A packet's bytes are expected together: a partial packet is dropped after 8 ms without
