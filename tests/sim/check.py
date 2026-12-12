@@ -217,7 +217,7 @@ def isr_stats(m_from, m_to):
 
 print()
 print("interrupt (cycles from the vector to after RETI; add 5 for the response):")
-idle = [x[1] for x in isrs if span(1)[0] <= x[0] < span(1)[1]]
+idle = [x[1] for x in isrs if span(1)[0] <= x[0] < span(1)[1] or x[0] >= span(61)[0]]
 print("  no effect running:            max %d" % max(idle))
 by_writes = {}
 for x in isr_stats(10, 41):
@@ -237,6 +237,71 @@ for m, label in [(50, "9 DigiDrums + 3 buzzers, all every tick"),
         max(x[1] for x in v), max(v, key=lambda x: x[1])[2], sum(x[1] for x in v) / len(v),
         100 * sum(x[1] for x in v) / (v[-1][0] + v[-1][1] - v[0][0]), sum(1 for g in gaps if g > TICK + TICK // 2), len(gaps)))
 print()
+
+# --- MIDI -------------------------------------------------------------------------------
+
+
+def main_regs(m):
+    s, e = span(m)
+    return regs(w(s, e, isr=0))
+
+
+def zeros(chip, v):
+    return [(chip, 2 * v, 0), (chip, 2 * v + 1, 0), (chip, 8 + v, 0)]
+
+
+def period(p):
+    return [p & 0xFF, p >> 8]
+
+
+takeover = [(c, 7, 0xF8) for c in range(3)] + [z for ch in range(9) for z in zeros(ch // 3, ch % 3)]
+s, e = span(60)
+check("Start takes the chips from the player: effects stop, chips set up for notes",
+      main_regs(60) == takeover and not w(s, e, isr=1), str(main_regs(60)[:6]))
+check("Note On A4 vel 127: period 284 (2 MHz), volume 15", main_regs(61) == [(0, 0, 28), (0, 1, 1), (0, 8, 15)], str(main_regs(61)))
+check("Bend +1 semitone: period 268", main_regs(62) == [(0, 0, 12), (0, 1, 1)], str(main_regs(62)))
+check("Bend -2 semitones: period 319", main_regs(162) == [(0, 0, 63), (0, 1, 1)], str(main_regs(162)))
+check("Bend centre: period 284", main_regs(163) == [(0, 0, 28), (0, 1, 1)], str(main_regs(163)))
+
+# CC 7 = 64: the Pi3's smoothing, once on the CC and every 3 ms
+smooth, vols = f32(127.0), []
+for _ in range(25):
+    smooth = f32(smooth + f32(f32(64.0 - smooth) * f32(0.3)))
+    se = int(f32(smooth + 0.5))
+    eff = 127 - int(f32((127 - se) * f32(0.3)))
+    v = (15 * eff + 63) // 127
+    if not vols or vols[-1] != v:
+        vols.append(v)
+got = [x[2] for x in main_regs(63)]
+check("CC 7 = 64: volume follows the Pi3 smoothing", got == vols, "got %s, expected %s" % (got, vols))
+check("Note On ch 5 note 60 vel 64: chip 1 B period 478, volume 14", main_regs(64) == [(1, 2, 222), (1, 3, 1), (1, 9, 14)], str(main_regs(64)))
+check("legato: Note On 62 vel 100 (volume 15), then Note Off 60 (ignored)", main_regs(164) == [(1, 2, 170), (1, 3, 1), (1, 9, 15)], str(main_regs(164)))
+check("CC 17 = 100: R6 = 24 on all chips", main_regs(65) == [(c, 6, 24) for c in range(3)], str(main_regs(65)))
+check("CC 74 = 27, CC 75 = 80: R11 = 100, R12 = 0; R13 = 12, all chips",
+      main_regs(66) == [(c, r, v) for c in range(3) for r, v in ((11, 100), (12, 0))] + [(c, 13, 12) for c in range(3)],
+      str(main_regs(66)))
+check("Note Off: chip 0 A silenced", main_regs(67) == zeros(0, 0), str(main_regs(67)))
+check("CC 123: chip 1 B silenced", main_regs(68) == zeros(1, 1), str(main_regs(68)))
+check("note 5 plays as 29 (period 2863)", main_regs(69) == [(2, 4, 47), (2, 5, 11), (2, 10, 15)], str(main_regs(69)))
+check("note 120 plays as 108 (period 30)", main_regs(169) == [(2, 4, 30), (2, 5, 0)], str(main_regs(169)))
+check("Stop: every voice silenced", main_regs(70) == [z for ch in range(9) for z in zeros(ch // 3, ch % 3)], str(len(main_regs(70))))
+check("note before the packet", main_regs(71) == [(0, 0, 239), (0, 1, 0), (0, 8, 15)], str(main_regs(71)))
+r = main_regs(171)
+check("a register packet takes over: its registers, then no MIDI writes",
+      [x[1] for x in r] == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] and (0, 8, 11) in r, str(r))
+check("a MIDI note takes the chips back", main_regs(72) == takeover + [(0, 2, 123), (0, 3, 1), (0, 9, 15)], str(main_regs(72)[-4:]))
+r = main_regs(73)
+check("a partial packet is dropped after a gap; the next one plays",
+      [x[1] for x in r] == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] and all(x[0] == 1 for x in r) and (1, 9, 13) in r, str(r))
+check("DIN MIDI: Note On ch 2 takes over, plays", main_regs(74) == takeover + [(0, 2, 28), (0, 3, 1), (0, 9, 15)], str(main_regs(74)[-4:]))
+check("DIN MIDI: program change skipped, running-status Note Off", main_regs(174) == zeros(0, 1), str(main_regs(174)))
+
+check("CC 121: next update re-centres the bend", main_regs(75) == [(0, 4, 28), (0, 5, 1), (0, 10, 15), (0, 4, 12), (0, 5, 1)]
+      and main_regs(175) == [(0, 4, 28), (0, 5, 1)], "%s / %s" % (main_regs(75), main_regs(175)))
+check("sustain holds Note Off and CC 123", main_regs(76) == [], str(main_regs(76)))
+check("CC 64 off releases the held note", main_regs(176) == zeros(0, 2), str(main_regs(176)))
+check("Panic: CC 120 silences ch 6 at once, channels 10-16 ignored, Stop silences all",
+      main_regs(177) == zeros(1, 2) + [z for ch in range(9) for z in zeros(ch // 3, ch % 3)], str(main_regs(177)[:4]))
 
 print()
 print(summary)

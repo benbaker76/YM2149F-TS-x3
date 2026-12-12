@@ -18,4 +18,4 @@ class TestStream {
     uint16_t n = 0;
 };
 
-extern TestStream testSerial;
+extern TestStream testSerial, testSerial1;
