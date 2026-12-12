@@ -38,8 +38,8 @@ void YM2149Class::begin()
     DDRF |= _BV(PF4) | _BV(PF6) | _BV(PF7);  // SEL_A (A3), SEL_B (A1), SEL_C (A0)
     PORTF &= ~(_BV(PF4) | _BV(PF6) | _BV(PF7)); // Set all low initially
 
-    // --- ENABLE pin (A2 = PF5) ---
-    PORTF |= _BV(PF5);        // Drive high to enable chips
+    // (A2 = PF5 is BDIR, not an enable: it stays low between writes. Driving
+    // it high here, as this code once did, put the chips in write mode.)
 
     // --- LED pins (PB1, PB3, PB2 = D15, D14, D16) ---
     DDRB |= _BV(PB1) | _BV(PB3) | _BV(PB2);   // Set as outputs
@@ -90,8 +90,10 @@ void YM2149Class::writeFast(uint8_t address, uint8_t value)
     _NOP(); _NOP(); _NOP(); _NOP();// 4 – 250 ns
     PORTF &= ~_BV(PF5);            // 1 – BDIR
     PORTB &= ~_BV(PB6);            // 1 – BC1
+    _NOP(); _NOP(); _NOP(); _NOP();// as write()
     busWrite(value);               // 4
     PORTF |=  _BV(PF5);            // 1 – data strobe
+    _NOP(); _NOP(); _NOP(); _NOP();// as write()
     PORTF &= ~_BV(PF5);            // 1 – finish
 }
 
@@ -206,44 +208,6 @@ void YM2149Class::setLED(uint8_t chip, bool state)
 bool YM2149Class::getLED(uint8_t chip)
 {
     return ledState[chip];
-}
-
-void YM2149Class::setNote(uint8_t chip, uint8_t voice, float midiNote)
-{
-    uint16_t freqVal;
-
-    if (voice != 3)
-    {
-        // Convert MIDI note to frequency
-        float freq = 440.0f * powf(2.0f, (midiNote - 69.0f) / 12.0f);
-
-        if (voice == 4)
-        {
-            // Envelope frequency: 500kHz / (256 * freq)
-            freqVal = static_cast<uint16_t>((YM_CLOCK_HZ / (256.0f * freq)) + 0.5f);
-        }
-        else
-        {
-            // Tone channels: 500kHz / (16 * freq)
-            freqVal = static_cast<uint16_t>((YM_CLOCK_HZ / (16.0f * freq)) + 0.5f);
-        }
-    }
-    else
-    {
-        // Noise: approximate mapping
-        freqVal = constrain(static_cast<uint16_t>(31 - midiNote / 4), 0, 31);
-    }
-
-    setTone(chip, voice, freqVal);
-}
-
-void YM2149Class::setFreq(uint8_t chip, uint8_t voice, uint32_t freqHz)
-{
-    if (freqHz == 0) return; // avoid divide-by-zero
-
-    uint16_t divisor = (voice == 4) ? 256 : 16; // 256 for envelope, 16 for tone
-    uint16_t freqVal = static_cast<uint16_t>((YM_CLOCK_HZ / freqHz) / divisor + 0.5f);
-    setTone(chip, voice, freqVal);
 }
 
 void YM2149Class::setTone(uint8_t chip, uint8_t voice, uint16_t value)

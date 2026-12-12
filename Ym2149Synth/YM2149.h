@@ -11,7 +11,6 @@ public:
     static constexpr uint8_t SEL_A_BIT = _BV(PF4);  // A3 → PF4
     static constexpr uint8_t SEL_B_BIT = _BV(PF6);  // A1 → PF6
     static constexpr uint8_t SEL_C_BIT = _BV(PF7);  // A0 → PF7
-    static constexpr uint8_t ENABLE_BIT = _BV(PF5); // A2 → PF5
 
     /* -------- physical pins -------- */
     static constexpr uint8_t PIN_BC1   = 10;
@@ -19,7 +18,6 @@ public:
     static constexpr uint8_t PIN_SEL_A = A3;
     static constexpr uint8_t PIN_SEL_B = A1;
     static constexpr uint8_t PIN_SEL_C = A0;
-    static constexpr uint8_t PIN_ENABLE= A2;
     static constexpr uint8_t CHIP_LED[3] = {15, 14, 16};
 
     /* -------- YM registers -------- */
@@ -36,7 +34,9 @@ public:
     static const uint8_t REG_DATAPORT_A = 0x0E;
     static const uint8_t REG_DATAPORT_B = 0x0F;
 
-    static constexpr float YM_CLOCK_HZ = 500000.0f;
+    // The chips' clock: 2 MHz (the board maker's firmware, ym2149f-turbo-sound-x3,
+    // computes its notes with it; the 500 kHz once here was never used).
+    static constexpr float YM_CLOCK_HZ = 2000000.0f;
 
     static constexpr uint8_t LED_ON = LOW;
     static constexpr uint8_t LED_OFF = HIGH;
@@ -60,8 +60,6 @@ public:
     void setLED(uint8_t chip, bool state);
     bool getLED(uint8_t chip);
 
-	void setNote(uint8_t chip, uint8_t synth, float value);
-	void setFreq(uint8_t chip, uint8_t voice, uint32_t freqHz);
     void setTone(uint8_t chip, uint8_t voice, uint16_t value);
     void setVolume(uint8_t chip, uint8_t voice, uint8_t value);
     void setNoise(uint8_t chip, uint8_t voice, uint8_t value);

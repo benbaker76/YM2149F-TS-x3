@@ -1,141 +1,63 @@
 /*
- * Ym2149Synth
- * http://trash80.com
- * Copyright (c) 2016 Timothy Lamb
+ * YM2149F Turbo Sound x3 firmware (ATmega32u4, three YM2149F at 2 MHz)
  *
- * This file is part of Ym2149Synth.
+ * The serial register player: 17-byte packets on the USB serial port (CDC),
+ * see YMPlayerSerial.h, with the YM5/YM6 special effects.
  *
- * Ym2149Synth is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * Based on Ym2149Synth, Copyright (c) 2016 Timothy Lamb (trash80), http://trash80.com
+ * benbaker76 (https://github.com/benbaker76)
  *
- * Ym2149Synth is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with Foobar.  If not, see <http://www.gnu.org/licenses/>.
- *
+ * This program is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the Free
+ * Software Foundation, either version 3 of the License, or (at your option)
+ * any later version.
  */
 
-/*
- * Define BENCHMARK to run benchmarking (Look to method "benchmark" SynthController.cpp)
- */
-//#define BENCHMARK 1
-#define YMPLAYER 1
-
-#include <TimerOne.h>
-#include "DigiDrum.h"
 #include "YM2149.h"
-//#include "MidiDeviceUsb.h"
-//#include "MidiDeviceSerial.h"
-//#include "SynthController.h"
 #include "YMPlayerSerial.h"
-#include "UpdateEffects.h"
 
-//SynthController synth;
+YM2149 ym;
+YMPlayerSerial player(ym);
 
-#ifdef YMPLAYER
-YMPlayerSerial ymPlayer;
-#else
-MidiDeviceSerial midi(&Serial1);
-//MidiDeviceUsb usbMidi;
-#endif
+// A packet's bytes arrive together (the host writes each frame's packets in
+// one go); a partial packet older than this is dropped, so a lost byte costs
+// one frame instead of shifting every packet after it.
+constexpr uint8_t PACKET_GAP_MS = 8;
 
-//IntervalTimer samplerTimer;
-//IntervalTimer eventTimer;
+uint8_t packet[YM_PACKET_SIZE];
+uint8_t packetLength = 0;
+unsigned long packetTime = 0;
 
-const float sampleRate = 22050;
-const float softSynthTimer = 1000000L / sampleRate;
-
-const unsigned long sidVoiceFreq = 8000; // frequency in Hz
-const unsigned long sidTimer = 1000000UL / sidVoiceFreq;
-
-void updateEffectsTimer()
+void pollPlayer()
 {
-#ifdef YMPLAYER
-    ymPlayer.updateEffects();
-    //updateEffects();
-#endif
+    int n = Serial.available();
+    if (packetLength && n <= 0 && millis() - packetTime > PACKET_GAP_MS)
+        packetLength = 0;
+    while (n-- > 0) {
+        packet[packetLength++] = (uint8_t)Serial.read();
+        packetTime = millis();
+        if (packetLength == YM_PACKET_SIZE) {
+            packetLength = 0;
+            player.handlePacket(packet);
+        }
+    }
 }
-
-ISR(TIMER1_COMPA_vect) //, ISR_NAKED)
-{
-#ifdef YMPLAYER
-    ymPlayer.updateEffects();
-    //asm volatile("rjmp updateEffects");
-    //updateEffects();
-    //asm volatile ("reti");
-#endif
-}
-
-void initEffectsTimer()
-{
-    noInterrupts();
-    TCCR1A = 0;              // Reset timer mode
-    TCCR1B = _BV(WGM12);     // CTC mode
-    OCR1A  = F_CPU/1000000 * ISR_PERIOD_US - 1;
-    TIMSK1 = _BV(OCIE1A);    // Enable Compare‑Match A interrupt
-    TCNT1  = 0;              // Reset counter
-    interrupts();
-}
-
-/* void updateSoftSynth()
-{
-    synth.updateSoftSynths();
-}
-
-void updateEvents()
-{
-    synth.updateEvents();
-} */
 
 void setup()
 {
-#ifdef YMPLAYER
-    ymPlayer.begin();
+    ym.begin();
+    for (uint8_t c = 0; c < 3; c++) {
+        ym.setPortIO(c, 1, 1);     // both I/O ports outputs
+        ym.setPin(c, 0, 1);        // port A bit 0 high
+        ym.mute(c);
+        ym.write(c, YM2149::REG_MIXER, 0xF8);
+    }
+    player.begin();
 
-    //Timer1.initialize(ISR_PERIOD_US);
-    //Timer1.attachInterrupt(updateEffectsTimer);
-    //initEffectsTimer();
-#else
-    synth.setChannels(1, 2, 3);
-    synth.begin();
-
-    //usbMidi.setCallback(&synth);
-    midi.setCallback(&synth);
-    midi.begin();
-#ifndef BENCHMARK
-    Timer1.initialize(softSynthTimer); // in microseconds
-    Timer1.attachInterrupt(updateSoftSynth);
-    //samplerTimer.begin(updateSoftSynth, softSynthTimer);
-    //samplerTimer.priority(0);
-    //eventTimer.begin(updateEvents, 1000);
-    //eventTimer.priority(1);
-#endif
-#endif
+    Serial.begin(2000000);         // USB CDC: the rate is ignored
 }
 
 void loop()
 {
-#ifdef YMPLAYER
-    ymPlayer.update();
-#else
-#ifndef BENCHMARK
-    midi.update();
-
-    // Handle events every 1ms
-    static unsigned long lastEventTime = 0;
-    if (millis() - lastEventTime >= 1) {
-        updateEvents();
-        lastEventTime = millis();
-    }
-
-    //usbMidi.update();
-#else
-    synth.benchmark();
-#endif
-#endif
+    pollPlayer();
 }
