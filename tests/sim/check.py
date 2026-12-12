@@ -144,7 +144,7 @@ check("DigiDrum 21 plays its 85 samples in order, then stops", seq == drum(21),
 check("DigiDrum: first sample from the frame, the rest from the interrupt",
       dd[0][4] == 0 and all(x[4] == 1 for x in dd[1:]))
 timing("DigiDrum 10971 Hz", [x[0] for x in dd[1:]], rate(4, 56))
-check("DigiDrum: tone and noise off on B (R7 = 0xFA)", (1, 7, 0xFA) in regs(w(s, e, 1, 7)))
+check("DigiDrum: tone and noise off on B (R7 = 0x3A)", (1, 7, 0x3A) in regs(w(s, e, 1, 7)))
 
 s, e = span(21)
 dd = w(s, e, 1, 9)
@@ -160,7 +160,7 @@ check("frames don't put their R9 (7) in while the drum plays (they rewrite the c
       all(x[3] == [y[3] for y in dd if y[0] < x[0]][-1] for x in during) and len(after) >= 1 and all(x[3] == 7 for x in after),
       "%d during, %d after" % (len(during), len(after)))
 r7 = w(s, e, 1, 7)
-check("R7 forced while playing, restored after", all((x[3] == 0xFA) == (x[0] < end_t) for x in r7),
+check("R7 forced while playing, restored after", all((x[3] == 0x3A) == (x[0] < end_t) for x in r7),
       str([(x[3], x[0] < end_t) for x in r7]))
 
 # --- 22/23: YM5 coding --------------------------------------------------------------
@@ -185,7 +185,7 @@ s, e = span(30)
 r = regs(w(s, e))
 check("rate 0: no effect, no interrupt writes", not w(s, e, isr=1))
 check("rate 0: the frame's registers as they are (masked)",
-      (0, 8, 12) in r and (0, 9, 0x14) in r and (0, 13, 0x0A) in r and (0, 6, 5) in r and (0, 7, 0xF8) in r, str(r))
+      (0, 8, 12) in r and (0, 9, 0x14) in r and (0, 13, 0x0A) in r and (0, 6, 5) in r and (0, 7, 0x38) in r, str(r))
 
 # --- 40: Sinus-SID, Sync-Buzzer -------------------------------------------------------
 
@@ -254,10 +254,10 @@ def period(p):
     return [p & 0xFF, p >> 8]
 
 
-takeover = [(c, 7, 0xF8) for c in range(3)] + [z for ch in range(9) for z in zeros(ch // 3, ch % 3)]
+takeover = [(c, 7, 0x38) for c in range(3)] + [z for ch in range(9) for z in zeros(ch // 3, ch % 3)]
 s, e = span(60)
 check("Start takes the chips from the player: effects stop, chips set up for notes",
-      main_regs(60) == takeover and not w(s, e, isr=1), str(main_regs(60)[:6]))
+      main_regs(60) == takeover and not w(frame_start(60), e, isr=1), str(main_regs(60)[:6]))
 check("Note On A4 vel 127: period 284 (2 MHz), volume 15", main_regs(61) == [(0, 0, 28), (0, 1, 1), (0, 8, 15)], str(main_regs(61)))
 check("Bend +1 semitone: period 268", main_regs(62) == [(0, 0, 12), (0, 1, 1)], str(main_regs(62)))
 check("Bend -2 semitones: period 319", main_regs(162) == [(0, 0, 63), (0, 1, 1)], str(main_regs(162)))
