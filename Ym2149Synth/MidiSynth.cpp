@@ -51,7 +51,7 @@ constexpr uint8_t MIDI_NOTE_MAX = 108;
 constexpr float EXPRESSION_AMOUNT = 0.3f;
 constexpr uint8_t PITCH_MOD_UPDATE_MS = 3;
 constexpr uint16_t LED_FLASH_MS = 100;
-constexpr uint8_t MIXER_TONES = 0xF8;       // tones on, noise off (the Pi3's 0b00111000), I/O ports outputs
+constexpr uint8_t MIXER_TONES = 0x38;       // tones on, noise off, I/O ports inputs (the Pi3's 0b00111000)
 constexpr uint8_t ENV_FREQ_COARSE = 0;      // sid_mode.cpp sidEnvFreqCoarse (never changed by MIDI)
 
 uint16_t periodOf(uint8_t note)
