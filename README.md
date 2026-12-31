@@ -20,9 +20,12 @@ chips are silenced and set up for notes). MIDI clock and active sensing change n
 
 ## Building
 
-Arduino IDE or PlatformIO, board Arduino Leonardo (the Pro Micro's bootloader and
-pinout), library [MIDIUSB](https://github.com/arduino-libraries/MIDIUSB). With
-PlatformIO:
+Arduino IDE or PlatformIO, board Arduino Micro or Leonardo (the Pro Micro's bootloader
+and pinout), library [MIDIUSB](https://github.com/arduino-libraries/MIDIUSB). The two
+give the same firmware under different USB names: Micro (2341:8037, "Arduino Micro") keeps
+the port Windows gave a board that had Micro firmware, Leonardo (2341:8036) gets a new one.
+The firmware fills all but about 150 bytes of the 28 KB below the bootloader (0x7000): never write there.
+With PlatformIO:
 
 ```ini
 [platformio]
