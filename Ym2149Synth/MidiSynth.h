@@ -34,6 +34,7 @@ class MidiSynthClass {
         bool     pendingRelease;        // held by the sustain pedal
         bool     sustain;               // CC 64
         bool     portaOn;               // CC 65
+        bool     pitchDirty;            // note, bend or shift changed: the period again
         uint8_t  note;                  // voiceNote
         uint8_t  volume;                // voiceVol (from the velocity)
         uint8_t  expression;            // CC 7 / CC 11
@@ -47,6 +48,8 @@ class MidiSynthClass {
         float    bendSemis;             // pitch bend, semitones
         float    portaSpeed;            // CC 5
         float    curPeriod;             // the gliding period (portamento)
+        float    basePeriod;            // the note with detune and octave shift
+        uint16_t period;                // the period written
         float    vibPhase, tremoloPhase;
         uint16_t envLevel;              // 0..65535 (the Pi3's 0..1)
         unsigned long vibStart;         // the note's start (the vibrato delay)

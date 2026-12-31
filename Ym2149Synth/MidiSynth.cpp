@@ -204,28 +204,34 @@ void MidiSynthClass::updateChannel(uint8_t ch)
         return;
     const unsigned long now = millis();
 
-    // vibrato: the mod wheel's intensity, after the delay
-    float lfo = 0;
-    if (c.modWheel > 0 && now - c.vibStart >= c.vibDelayMs) {
-        c.vibPhase += c.vibStep;
-        if (c.vibPhase >= 1.0f) c.vibPhase -= 1.0f;
-        lfo = sin01(c.vibPhase) * c.vibAmount;
-    }
-
-    // the target: the note with the voice settings' detune and octave shift
-    float tpBase = periodOf(c.note) / fastPow2Semi(shiftSemis);
-    if (c.portaOn && c.curPeriod >= 1.0f) {
-        c.curPeriod += (tpBase - c.curPeriod) * c.portaSpeed;
-        // bend centred and close: onto the note (no drift)
-        if (c.bendSemis > -0.01f && c.bendSemis < 0.01f && fabsf(c.curPeriod - tpBase) < tpBase * 0.1f)
+    // the period: worked out again only when something moves it (the float
+    // maths for 9 voices every 3 ms would crowd out the MIDI input)
+    const bool vibrato = c.modWheel > 0 && now - c.vibStart >= c.vibDelayMs;
+    if (c.pitchDirty)
+        c.basePeriod = periodOf(c.note) / fastPow2Semi(shiftSemis);
+    const float tpBase = c.basePeriod;
+    if (c.pitchDirty || vibrato || (c.portaOn && c.curPeriod != tpBase)) {
+        c.pitchDirty = false;
+        float lfo = 0;
+        if (vibrato) {
+            c.vibPhase += c.vibStep;
+            if (c.vibPhase >= 1.0f) c.vibPhase -= 1.0f;
+            lfo = sin01(c.vibPhase) * c.vibAmount;
+        }
+        if (c.portaOn && c.curPeriod >= 1.0f) {
+            c.curPeriod += (tpBase - c.curPeriod) * c.portaSpeed;
+            // bend centred and close: onto the note (no drift)
+            if (c.bendSemis > -0.01f && c.bendSemis < 0.01f && fabsf(c.curPeriod - tpBase) < tpBase * 0.1f)
+                c.curPeriod = tpBase;
+        } else {
             c.curPeriod = tpBase;
-    } else {
-        c.curPeriod = tpBase;
+        }
+        if (c.curPeriod < 1.0f || c.curPeriod > 4095.0f)
+            c.curPeriod = tpBase;
+        float p = c.curPeriod / fastPow2Semi(c.bendSemis + lfo) + 0.5f;
+        c.period = p >= 4095.0f ? 4095 : (uint16_t)p;
     }
-    if (c.curPeriod < 1.0f || c.curPeriod > 4095.0f)
-        c.curPeriod = tpBase;
-    float p = c.curPeriod / fastPow2Semi(c.bendSemis + lfo) + 0.5f;
-    const uint16_t period = p >= 4095.0f ? 4095 : (uint16_t)p;
+    const uint16_t period = c.period;
 
     c.expressionSmooth += ((float)c.expression - c.expressionSmooth) * 0.3f;
     uint8_t smoothedExpr = (uint8_t)(c.expressionSmooth + 0.5f);
@@ -306,6 +312,7 @@ void MidiSynthClass::noteOn(uint8_t ch, uint8_t note, uint8_t vel)
     c.volume = pgm_read_byte(&velocityVolume[vel & 0x7F]);
     c.vibStart = millis();
     c.vibPhase = 0;
+    c.pitchDirty = true;
     // effects.cpp triggerADSEnvelope()
     if (envAttack > 0 || envDecay > 0) {
         if (c.envStage == ENV_OFF)
@@ -379,6 +386,7 @@ void MidiSynthClass::resetAllControllers(uint8_t ch)
     c.vibDepth = 32;
     c.vibDelayMs = 0;
     c.vibAmount = 0;
+    c.pitchDirty = true;
 }
 
 // midi_handler.cpp handleMidiMsg()
@@ -395,6 +403,7 @@ void MidiSynthClass::message(uint8_t status, uint8_t d1, uint8_t d2)
         if (ch < 9) {
             int val = (d2 << 7) | d1;
             chan[ch].bendSemis = ((float)val - 8192) / 8192 * 2.0f;
+            chan[ch].pitchDirty = true;
             updateChannel(ch);
         }
     } else if (cmd == 0xB0) {
@@ -436,6 +445,7 @@ void MidiSynthClass::message(uint8_t status, uint8_t d1, uint8_t d2)
         // what the ticks need from the voice settings
         shiftSemis = detuneCents / 100.0f + octaveShift * 12.0f;
         tremoloAmount = tremoloDepth / 100.0f * (tremoloOn / 127.0f) * 0.5f;
+        for (uint8_t i = 0; i < 9; i++) chan[i].pitchDirty = true;
         return;
     perChannel:
         if (ch >= 9)
