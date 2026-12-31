@@ -3,8 +3,9 @@
 // MIDI synth: the MONO mode of the YM2149F-Pi3 firmware (Chiptune-Anamnesis/
 // YM2149F-Pi3, src/midi_handler.cpp, voice_manager.cpp, effects.cpp), the
 // descendant of the board maker's Pro Micro firmware (Chiptune-Anamnesis/
-// ym2149f-turbo-sound-x3), cut down to what fits a 32u4 and what VortexTracker
-// sends. MIDI channel 1..9 = chip (ch / 3), voice (ch % 3). See README.md.
+// ym2149f-turbo-sound-x3), cut down to what fits a 32u4: its MIDI_CC_MAP.md's
+// performance, vibrato, voice-setting, ADSR and tremolo controls. MIDI
+// channel 1..9 = chip (ch / 3), voice (ch % 3). See README.md.
 
 #ifndef MidiSynth_h
 #define MidiSynth_h
@@ -26,21 +27,44 @@ class MidiSynthClass {
   private:
     YM2149 &Ym;
 
+    enum EnvStage : uint8_t { ENV_OFF, ENV_ATTACK, ENV_DECAY, ENV_SUSTAIN, ENV_RELEASE };
+
     struct Channel {                    // channel ch = voice ch % 3 of chip ch / 3 (MONO)
         bool     active;                // voiceActive
         bool     pendingRelease;        // held by the sustain pedal
         bool     sustain;               // CC 64
-        bool     periodDirty;           // note or bend changed
+        bool     portaOn;               // CC 65
         uint8_t  note;                  // voiceNote
         uint8_t  volume;                // voiceVol (from the velocity)
         uint8_t  expression;            // CC 7 / CC 11
+        uint8_t  modWheel;              // CC 1: the vibrato's intensity
+        uint8_t  vibDepth;              // CC 77: 0..127 = 0..2 semitones (default 32: 50 cents)
+        uint16_t vibDelayMs;            // CC 85: 0..2000 ms
+        float    vibStep;               // CC 76: phase a tick, 0..10 Hz (default 7.0)
+        float    vibAmount;             // semitones at the peak: mod wheel x depth
+        EnvStage envStage;              // the ADSR (CC 18-21)
         float    expressionSmooth;
         float    bendSemis;             // pitch bend, semitones
-        uint16_t period;                // period to write
+        float    portaSpeed;            // CC 5
+        float    curPeriod;             // the gliding period (portamento)
+        float    vibPhase, tremoloPhase;
+        uint16_t envLevel;              // 0..65535 (the Pi3's 0..1)
+        unsigned long vibStart;         // the note's start (the vibrato delay)
+        unsigned long envLast;
         int16_t  writtenPeriod;         // what the chip has (-1: unknown)
         int8_t   writtenVolume;
     };
     Channel chan[9];
+
+    // the voice settings, all 9 voices at once (CC 14-16, 18-24), kept as
+    // what each tick needs
+    float    shiftSemis = 0;            // CC 14 detune (-50..+50 cents) + CC 15 octave (-3..+3)
+    int8_t   detuneCents = 0, octaveShift = 0;
+    uint8_t  maxVolume = 15;            // CC 16
+    uint8_t  envAttack = 0, envDecay = 0, envSustain = 127, envRelease = 0;  // CC 18-21
+    uint8_t  tremoloOn = 0, tremoloDepth = 50;   // CC 22 intensity, CC 24 percent
+    float    tremoloStep = 0.021f;      // CC 23: phase a tick, 1.0..15.0 Hz (default 7.0)
+    float    tremoloAmount = 0;         // the volume's swing: depth x intensity / 2
     unsigned long lastTick = 0;
     unsigned long ledOnTime[3] = {0, 0, 0};
 
@@ -52,6 +76,9 @@ class MidiSynthClass {
     void allNotesOffChannel(uint8_t ch);
     void allNotesOffPanic();
     void resetAllControllers(uint8_t ch);
+    void resetVoiceSettings();
+    void updateEnvelope(uint8_t ch, unsigned long now);
+    void releaseVoice(uint8_t ch);
 };
 
 typedef MidiSynthClass MidiSynth;
