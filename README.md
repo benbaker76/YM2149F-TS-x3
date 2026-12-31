@@ -172,7 +172,8 @@ basses) and uses volumes 1..5, which the velocity curve can't reach (velocity 1 
 CC 7 takes off 30%). CC 112-117 add those, on numbers that MIDI leaves undefined and the
 Pi3's map doesn't use, so a device without them ignores them and every other control means
 what it did. Without them no voice mixes in noise or the envelope, as on the Pi3, and CC 17,
-74 and 75 only set the chips' registers. The same controls are proposed for the YM2149F-Pi3.
+74 and 75 only set the chips' registers. The same controls are proposed for the YM2149F-Pi3
+([pull request 2](https://github.com/Chiptune-Anamnesis/YM2149F-Pi3/pull/2)).
 
 VortexTracker's notes mode sends them, which makes it play a module as exactly as the
 register stream.
