@@ -110,6 +110,31 @@ int main() {
     lo = 9999; hi = 0;
     for (int i = 0; i < 300; i++) { run(1); lo = std::min(lo, period(0)); hi = std::max(hi, period(0)); }
     CHECK(hi - lo >= 12);
+    cc(0, 1, 0); cc(0, 85, 0);
+    synth.message(0x80, 69, 0);
+
+    // the AY voice controls (CC 112-117): channel 5 = chip 1, voice B
+    synth.message(0x94, 60, 127); run(5);
+    CHECK((ym.r[1][7] & 0x12) == 0x10);             // tone on, noise off (the default, as before)
+    cc(4, 112, 3); run(1);                           // tone + noise
+    CHECK((ym.r[1][7] & 0x12) == 0x00);
+    CHECK((ym.r[0][7] & 0x3F) == 0x38);              // the other chips untouched
+    cc(4, 112, 2); run(1);                           // noise only
+    CHECK((ym.r[1][7] & 0x12) == 0x02);
+    cc(4, 113, 3); run(5);                           // exactly level 3 (unreachable by velocity)
+    CHECK(vol(4) == 3);
+    cc(4, 112, 5); run(1);                           // tone + envelope: the envelope as volume
+    CHECK(ym.r[1][9] == 0x10);
+    cc(4, 114, 9); CHECK(ym.r[1][6] == 9 && ym.r[0][6] != 9);   // this chip's noise period
+    cc(4, 114, 100); CHECK(ym.r[1][6] == 31);
+    cc(4, 115, 2); cc(4, 116, 5);                    // envelope period (2 << 7) | 5 = 261
+    CHECK(ym.r[1][11] == (261 & 0xFF) && ym.r[1][12] == (261 >> 8));
+    cc(4, 117, 12); CHECK(ym.r[1][13] == 12);
+    cc(4, 121, 0); run(5);                           // reset: tone only, the velocity's volume
+    CHECK((ym.r[1][7] & 0x12) == 0x10);
+    CHECK(vol(4) == 15);
+    synth.message(0x84, 60, 0);
+
     std::printf("%d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

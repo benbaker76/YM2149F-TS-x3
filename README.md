@@ -153,14 +153,29 @@ MIDI channel 1..9 = one voice each: chip (channel − 1) / 3, voice A/B/C = (cha
 | CC 70 | poly mode: accepted, MONO only (the Pi3's 64..95) |
 | CC 74 | envelope period R11 = 127 − value, R12 = 0, all chips (the Pi3's envelope mode of CC 74) |
 | CC 75 | envelope shape R13, all chips: value < 32 `\\\\`, < 64 `\/\/`, < 96 `////`, else `/\/\` (shapes 8, 10, 12, 14) |
+| CC 112 | AY voice controls: the voice's mixer, value & 7: 1 tone, 2 noise, 4 the hardware envelope as its volume (default 1, tone only) |
+| CC 113 | AY voice controls: the voice's exact YM level 1..15 (velocity, expression, ADSR and tremolo then don't apply); 0 = from the velocity (default) |
+| CC 114 | AY voice controls: the noise period R6 of the channel's chip, 0..31 (CC 17 sets all chips) |
+| CC 115, 116 | AY voice controls: the envelope period of the channel's chip, bits 7..13 then 0..6; written on CC 116 |
+| CC 117 | AY voice controls: the envelope shape R13 of the channel's chip, 0..15 (restarts the envelope) |
 | CC 120 | all sound off (the channel's voice) |
-| CC 121 | reset controllers: bend, expression, sustain, mod wheel, portamento, the vibrato's rate, depth and delay (the voice settings, CC 14-24, stay) |
+| CC 121 | reset controllers: bend, expression, sustain, mod wheel, portamento, the vibrato's rate, depth and delay, CC 112 and 113 (the voice settings, CC 14-24, stay) |
 | CC 123 | all notes off (respecting sustain) |
 | Start 0xFA, Continue 0xFB | reset controllers on channels 1-9 |
 | Stop 0xFC | all voices silenced, controllers reset |
 
-No voice uses the envelope (volume bit 4) or noise (mixer) in this mode, as on the Pi3, so
-CC 17, 74 and 75 only set the chips' registers.
+### AY voice controls (CC 112-117)
+
+The Pi3's MIDI gives a voice a pitch and a volume: a square wave. AY music also mixes noise
+into notes (drums, breathy sounds), plays the hardware envelope as a voice's volume (buzz
+basses) and uses volumes 1..5, which the velocity curve can't reach (velocity 1 is already 8,
+CC 7 takes off 30%). CC 112-117 add those, on numbers that MIDI leaves undefined and the
+Pi3's map doesn't use, so a device without them ignores them and every other control means
+what it did. Without them no voice mixes in noise or the envelope, as on the Pi3, and CC 17,
+74 and 75 only set the chips' registers. The same controls are proposed for the YM2149F-Pi3.
+
+VortexTracker's notes mode sends them, which makes it play a module as exactly as the
+register stream.
 
 Differences from the Pi3: MONO only; CC 76, 77 and 85 set the vibrato as MIDI_CC_MAP.md
 says (the Pi3 stores them, but its vibrato uses the menu's voice settings: 7 Hz, 50 cents, no
@@ -172,7 +187,7 @@ change rather than every 3 ms.
 
 `tests/host/run.sh` builds the MIDI synth on the PC against stubs that keep the register
 writes, and checks notes, vibrato, detune, octave, maximum volume, portamento, ADSR,
-tremolo and the vibrato delay.
+tremolo, the vibrato delay and the AY voice controls.
 
 `tests/sim/run.sh` builds a test firmware (the sketch with its serial ports and USB MIDI
 fed by the test), runs it in [simavr](https://github.com/buserror/simavr) with a runner

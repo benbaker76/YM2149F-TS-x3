@@ -39,18 +39,21 @@ class MidiSynthClass {
         uint8_t  volume;                // voiceVol (from the velocity)
         uint8_t  expression;            // CC 7 / CC 11
         uint8_t  modWheel;              // CC 1: the vibrato's intensity
+        uint8_t  mixer;                 // CC 112: 1 tone, 2 noise, 4 envelope (AY voice controls)
+        uint8_t  level;                 // CC 113: 1..15 a fixed YM level, 0 the velocity's
         uint8_t  vibDepth;              // CC 77: 0..127 = 0..2 semitones (default 32: 50 cents)
         uint16_t vibDelayMs;            // CC 85: 0..2000 ms
-        float    vibStep;               // CC 76: phase a tick, 0..10 Hz (default 7.0)
+        uint16_t vibStep;               // CC 76: phase a tick (a cycle = 65536), 0..10 Hz (default 7.0)
         float    vibAmount;             // semitones at the peak: mod wheel x depth
         EnvStage envStage;              // the ADSR (CC 18-21)
-        float    expressionSmooth;
+        uint16_t expressionSmooth;      // x 256
         float    bendSemis;             // pitch bend, semitones
-        float    portaSpeed;            // CC 5
-        float    curPeriod;             // the gliding period (portamento)
-        float    basePeriod;            // the note with detune and octave shift
+        uint16_t portaSpeed;            // CC 5: of the way a tick, x 65536
+        uint16_t curPeriod;             // the gliding period (portamento), x 16
+        uint16_t basePeriod;            // the note with detune and octave shift, x 16
         uint16_t period;                // the period written
-        float    vibPhase, tremoloPhase;
+        uint16_t vibPhase;              // a cycle = 65536
+        uint16_t tremoloPhase;          // a cycle = 65536
         uint16_t envLevel;              // 0..65535 (the Pi3's 0..1)
         unsigned long vibStart;         // the note's start (the vibrato delay)
         unsigned long envLast;
@@ -58,16 +61,18 @@ class MidiSynthClass {
         int8_t   writtenVolume;
     };
     Channel chan[9];
+    uint8_t  chipMixer[3];              // R7 as written (takeOver: tones on, noise off, ports inputs)
+    uint8_t  envMsb[3];                 // CC 115, until CC 116
 
     // the voice settings, all 9 voices at once (CC 14-16, 18-24), kept as
-    // what each tick needs
-    float    shiftSemis = 0;            // CC 14 detune (-50..+50 cents) + CC 15 octave (-3..+3)
-    int8_t   detuneCents = 0, octaveShift = 0;
-    uint8_t  maxVolume = 15;            // CC 16
-    uint8_t  envAttack = 0, envDecay = 0, envSustain = 127, envRelease = 0;  // CC 18-21
-    uint8_t  tremoloOn = 0, tremoloDepth = 50;   // CC 22 intensity, CC 24 percent
-    float    tremoloStep = 0.021f;      // CC 23: phase a tick, 1.0..15.0 Hz (default 7.0)
-    float    tremoloAmount = 0;         // the volume's swing: depth x intensity / 2
+    // what each tick needs (set by begin(): the object is a global, zeroed first)
+    float    shiftSemis;            // CC 14 detune (-50..+50 cents) + CC 15 octave (-3..+3)
+    int8_t   detuneCents, octaveShift;
+    uint8_t  maxVolume;                 // CC 16
+    uint8_t  envAttack, envDecay, envSustain, envRelease;  // CC 18-21
+    uint8_t  tremoloOn, tremoloDepth;  // CC 22 intensity, CC 24 percent
+    uint16_t tremoloStep;               // CC 23: phase a tick, 1.0..15.0 Hz (default 7.0)
+    uint16_t tremoloAmount;             // the volume's swing, depth x intensity / 2, x 32768
     unsigned long lastTick = 0;
     unsigned long ledOnTime[3] = {0, 0, 0};
 

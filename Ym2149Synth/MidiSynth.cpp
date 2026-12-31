@@ -4,7 +4,9 @@
 // the Pi3's source, with its MIDI_CC_MAP.md's controls that fit a 32u4:
 // CC 1 (mod wheel vibrato), 5/65 (portamento), 7/11, 14-16 (detune, octave,
 // max volume), 17 (noise), 18-21 (ADSR), 22-24 (tremolo), 64, 70, 74/75
-// (envelope), 76/77/85 (vibrato rate, depth, delay), 120, 121, 123, pitch bend.
+// (envelope), 76/77/85 (vibrato rate, depth, delay), 120, 121, 123, pitch bend,
+// and the AY voice controls, CC 112-117 (a voice's mixer and exact level, a
+// chip's noise period, envelope period and shape), shared with the Pi3.
 // Not here: CC 4, 9, 10, 25-27 (pitch envelopes), FX (28-60), laser,
 // unison, SID mode, samples, presets, the poly modes.
 //
@@ -58,12 +60,14 @@ constexpr uint8_t PITCH_MOD_UPDATE_MS = 3;
 constexpr uint16_t LED_FLASH_MS = 100;
 constexpr uint8_t MIXER_TONES = 0x38;       // tones on, noise off, I/O ports inputs (the Pi3's 0b00111000)
 constexpr uint8_t ENV_FREQ_COARSE = 0;      // sid_mode.cpp sidEnvFreqCoarse (never changed by MIDI)
-constexpr float PORTA_MIN = 0.005f, PORTA_MAX = 0.5f;
 
-// effects.cpp fastSin01(): sin(2 pi phase), phase 0..1 (a parabola each half)
-float sin01(float p)
+// effects.cpp fastSin01(): sin(2 pi phase) in 1/32768ths, a cycle = 65536
+// (a parabola each half)
+int16_t sine(uint16_t phase)
 {
-    return p < 0.5f ? 16.0f * p * (0.5f - p) : -16.0f * (p - 0.5f) * (1.0f - p);
+    uint16_t x = phase & 0x7FFF;
+    int16_t s = (int16_t)(((uint32_t)x * (32768 - x)) >> 13);
+    return (phase & 0x8000) ? -s : s;
 }
 
 // a CC's 0..127 as 0..max (Arduino's map(d, 0, 127, 0, max))
@@ -72,10 +76,10 @@ int16_t scale(uint8_t d, int16_t max)
     return (int16_t)((int32_t)d * max / 127);
 }
 
-// the phase a 3 ms tick moves at `tenths` of a Hz
-float stepOf(uint16_t tenths)
+// the phase a 3 ms tick moves at `tenths` of a Hz (a cycle = 65536)
+uint16_t stepOf(uint16_t tenths)
 {
-    return tenths * (PITCH_MOD_UPDATE_MS / 10000.0f);
+    return (uint32_t)tenths * 1966 / 100;
 }
 
 uint16_t periodOf(uint8_t note)
@@ -132,6 +136,7 @@ void MidiSynthClass::begin()
 void MidiSynthClass::takeOver()
 {
     for (uint8_t c = 0; c < 3; c++) {
+        chipMixer[c] = MIXER_TONES;
         Ym.write(c, YM2149::REG_MIXER, MIXER_TONES);
         Ym.setLED(c, true);
         ledOnTime[c] = 0;
@@ -169,18 +174,26 @@ void MidiSynthClass::forget()
     }
 }
 
-void MidiSynthClass::setVoice(uint8_t ch, uint16_t period, uint8_t volume)
+__attribute__((noinline)) void MidiSynthClass::setVoice(uint8_t ch, uint16_t period, uint8_t volume)
 {
     Channel &c = chan[ch];
     const uint8_t chip = ch / 3, v = ch % 3;
     if (volume > maxVolume) volume = maxVolume;   // voiceSettings maxVolume (CC 16)
+    // CC 112: the voice's tone and noise bits in R7 (0 = on), the envelope as its volume
+    uint8_t mix = (chipMixer[chip] & ~(0x09 << v)) | ((c.mixer & 1) ? 0 : 1 << v) | ((c.mixer & 2) ? 0 : 8 << v);
+    if (mix != chipMixer[chip]) {
+        Ym.write(chip, YM2149::REG_MIXER, mix);
+        chipMixer[chip] = mix;
+    }
+    if (c.mixer & 4)
+        volume = 16;
     if (c.writtenPeriod != (int16_t)period) {
         Ym.write(chip, v * 2, period & 0xFF);
         Ym.write(chip, v * 2 + 1, (period >> 8) & 0x0F);
         c.writtenPeriod = period;
     }
     if (c.writtenVolume != (int8_t)volume) {
-        Ym.write(chip, 8 + v, volume & 0x0F);
+        Ym.write(chip, 8 + v, volume & 0x1F);
         c.writtenVolume = volume;
     }
 }
@@ -208,42 +221,45 @@ void MidiSynthClass::updateChannel(uint8_t ch)
     // maths for 9 voices every 3 ms would crowd out the MIDI input)
     const bool vibrato = c.modWheel > 0 && now - c.vibStart >= c.vibDelayMs;
     if (c.pitchDirty)
-        c.basePeriod = periodOf(c.note) / fastPow2Semi(shiftSemis);
-    const float tpBase = c.basePeriod;
+        c.basePeriod = (uint16_t)(periodOf(c.note) * 16 / fastPow2Semi(shiftSemis));
+    const uint16_t tpBase = c.basePeriod;
     if (c.pitchDirty || vibrato || (c.portaOn && c.curPeriod != tpBase)) {
         c.pitchDirty = false;
         float lfo = 0;
         if (vibrato) {
             c.vibPhase += c.vibStep;
-            if (c.vibPhase >= 1.0f) c.vibPhase -= 1.0f;
-            lfo = sin01(c.vibPhase) * c.vibAmount;
+            lfo = sine(c.vibPhase) * c.vibAmount;   // vibAmount: semitones / 32768
         }
-        if (c.portaOn && c.curPeriod >= 1.0f) {
-            c.curPeriod += (tpBase - c.curPeriod) * c.portaSpeed;
+        if (c.portaOn && c.curPeriod) {
+            int16_t step = (int16_t)(((int32_t)tpBase - c.curPeriod) * c.portaSpeed >> 16);
+            c.curPeriod = step ? c.curPeriod + step : tpBase;
             // bend centred and close: onto the note (no drift)
-            if (c.bendSemis > -0.01f && c.bendSemis < 0.01f && fabsf(c.curPeriod - tpBase) < tpBase * 0.1f)
+            if (c.bendSemis > -0.01f && c.bendSemis < 0.01f && abs((int16_t)(c.curPeriod - tpBase)) < tpBase / 10)
                 c.curPeriod = tpBase;
         } else {
             c.curPeriod = tpBase;
         }
-        if (c.curPeriod < 1.0f || c.curPeriod > 4095.0f)
-            c.curPeriod = tpBase;
-        float p = c.curPeriod / fastPow2Semi(c.bendSemis + lfo) + 0.5f;
+        float p = c.curPeriod / 16.0f / fastPow2Semi(c.bendSemis + lfo) + 0.5f;
         c.period = p >= 4095.0f ? 4095 : (uint16_t)p;
     }
     const uint16_t period = c.period;
 
-    c.expressionSmooth += ((float)c.expression - c.expressionSmooth) * 0.3f;
-    uint8_t smoothedExpr = (uint8_t)(c.expressionSmooth + 0.5f);
+    // 30% of the way each tick (in 1/256ths)
+    c.expressionSmooth += (int16_t)(((int32_t)(c.expression << 8) - c.expressionSmooth) * 77 >> 8);
+    uint8_t smoothedExpr = (c.expressionSmooth + 128) >> 8;
     uint8_t effectiveExpr = 127 - (uint8_t)((127 - smoothedExpr) * EXPRESSION_AMOUNT);
     uint8_t vol = (c.volume * effectiveExpr + 63) / 127;
     if (c.envStage != ENV_OFF)
         vol = (uint8_t)(((uint32_t)vol * c.envLevel + 32768) >> 16);
+    if (c.level) {      // CC 113: exactly this level
+        setVoice(ch, period, c.level);
+        return;
+    }
     // tremolo: the volume swung about its level
     if (tremoloOn > 0) {
-        c.tremoloPhase += tremoloStep;
-        if (c.tremoloPhase >= 1.0f) c.tremoloPhase -= 1.0f;
-        vol = (uint8_t)(vol * (1.0f + sin01(c.tremoloPhase) * tremoloAmount) + 0.5f);
+        c.tremoloPhase += tremoloStep;      // wraps at a cycle
+        // sin01 in 1/32768ths: a parabola each half
+        vol = (uint8_t)(((int32_t)vol * (32768 + (((int32_t)sine(c.tremoloPhase) * tremoloAmount) >> 15)) + 16384) >> 15);
     }
 
     setVoice(ch, period, vol);
@@ -374,11 +390,11 @@ void MidiSynthClass::resetAllControllers(uint8_t ch)
     Channel &c = chan[ch];
     c.bendSemis = 0;
     c.expression = 127;
-    c.expressionSmooth = 127.0f;
+    c.expressionSmooth = 127 << 8;
     c.sustain = false;
     c.modWheel = 0;
     c.portaOn = false;
-    c.portaSpeed = 0.05f;
+    c.portaSpeed = 3277;    // 0.05
     c.vibPhase = 0;
     c.tremoloPhase = 0;
     // CC 76/77/85: the Pi3's vibrato defaults (settingsInit: 7 Hz, 50 cents, no delay)
@@ -387,6 +403,8 @@ void MidiSynthClass::resetAllControllers(uint8_t ch)
     c.vibDelayMs = 0;
     c.vibAmount = 0;
     c.pitchDirty = true;
+    c.mixer = 1;        // the AY voice controls: tone only, the velocity's level
+    c.level = 0;
 }
 
 // midi_handler.cpp handleMidiMsg()
@@ -429,6 +447,23 @@ void MidiSynthClass::message(uint8_t status, uint8_t d1, uint8_t d2)
                 for (uint8_t c = 0; c < 3; c++) Ym.write(c, YM2149::REG_ENV_SHAPE, shape);
                 return;
             }
+            // the AY voice controls' chip registers: the channel's chip
+            case 114:
+                if (ch < 9) Ym.write(ch / 3, YM2149::REG_NOISE_FREQ, d2 > 31 ? 31 : d2);
+                return;
+            case 115:
+                if (ch < 9) envMsb[ch / 3] = d2;
+                return;
+            case 116:
+                if (ch < 9) {
+                    uint16_t period = (envMsb[ch / 3] << 7) | d2;
+                    Ym.write(ch / 3, 0x0B, period & 0xFF);
+                    Ym.write(ch / 3, 0x0C, period >> 8);
+                }
+                return;
+            case 117:
+                if (ch < 9) Ym.write(ch / 3, YM2149::REG_ENV_SHAPE, d2 & 0x0F);
+                return;
             // the voice settings, all 9 voices (midi_handler.cpp)
             case 14: detuneCents = scale(d2, 100) - 50; break;
             case 15: octaveShift = scale(d2, 6) - 3; break;
@@ -444,7 +479,7 @@ void MidiSynthClass::message(uint8_t status, uint8_t d1, uint8_t d2)
         }
         // what the ticks need from the voice settings
         shiftSemis = detuneCents / 100.0f + octaveShift * 12.0f;
-        tremoloAmount = tremoloDepth / 100.0f * (tremoloOn / 127.0f) * 0.5f;
+        tremoloAmount = (uint32_t)tremoloDepth * tremoloOn * 129 / 100;
         for (uint8_t i = 0; i < 9; i++) chan[i].pitchDirty = true;
         return;
     perChannel:
@@ -458,11 +493,9 @@ void MidiSynthClass::message(uint8_t status, uint8_t d1, uint8_t d2)
             case 76: c.vibStep = stepOf(scale(d2, 100)); return;   // 0..10 Hz
             case 77: c.vibDepth = d2; break;                        // 0..2 semitones
             case 85: c.vibDelayMs = scale(d2, 2000); return;
-            case 5: {       // the glide speed, on a squared curve
-                float n = d2 / 127.0f;
-                c.portaSpeed = PORTA_MIN + (PORTA_MAX - PORTA_MIN) * n * n;
+            case 5:         // the glide speed, on a squared curve: 0.005 + 0.495 n^2
+                c.portaSpeed = 328 + (uint16_t)(32440UL * d2 * d2 / 16129);
                 break;
-            }
             case 7:
             case 11:
                 c.expression = d2;
@@ -476,6 +509,8 @@ void MidiSynthClass::message(uint8_t status, uint8_t d1, uint8_t d2)
             case 65:
                 c.portaOn = d2 >= 64;
                 break;
+            case 112: c.mixer = d2 & 7; updateChannel(ch); break;     // the AY voice controls
+            case 113: c.level = d2 > 15 ? 15 : d2; updateChannel(ch); break;
             case 120:
                 allNotesOffChannel(ch);
                 break;
@@ -492,7 +527,7 @@ void MidiSynthClass::message(uint8_t status, uint8_t d1, uint8_t d2)
                 break;
         }
         // the vibrato's peak (CC 1 x CC 77: 2 semitones at both 127)
-        c.vibAmount = c.modWheel * (c.vibDepth * (2.0f / 127.0f / 127.0f));
+        c.vibAmount = c.modWheel * (c.vibDepth * (2.0f / 127.0f / 127.0f / 32768.0f));
     }
 }
 
